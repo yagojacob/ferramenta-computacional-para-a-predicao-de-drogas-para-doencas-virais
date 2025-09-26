@@ -1,0 +1,3 @@
+# Ignore the DPk.csv file in the interface directory
+interface/DPk.csv
+interface/kernel.csv

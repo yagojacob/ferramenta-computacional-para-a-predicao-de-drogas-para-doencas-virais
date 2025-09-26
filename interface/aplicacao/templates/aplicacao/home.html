@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>Melhores drogas para o vírus</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 40px;
+            background-color: #f0f0f0;
+        }
+
+        h2, h3 {
+            margin-bottom: 20px;
+        }
+
+        form {
+            margin-bottom: 30px;
+        }
+
+        select, button {
+            padding: 8px 12px;
+            font-size: 1em;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background-color: #fff;
+            margin-bottom: 40px;
+        }
+
+        th, td {
+            padding: 8px 12px;
+            text-align: left;
+            border-bottom: 1px solid #ccc;
+            height: 45px;
+            line-height: 1.2;
+        }
+
+        th {
+            background-color: #4CAF50;
+            color: white;
+        }
+
+        tr:hover td {
+            background-color: #f1f1f1;
+        }
+
+        svg {
+            border: 1px solid #ccc;
+            background-color: white;
+        }
+
+        .legenda {
+            margin-top: 20px;
+        }
+
+        .legenda span {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            margin-right: 5px;
+            vertical-align: middle;
+        }
+
+        .drogas-scroll {
+            max-height: 270px; /* Cabeçalho + 5 linhas de 45px */
+            overflow-y: auto;
+            border: 1px solid #ccc;
+            background-color: #fff;
+        }
+
+        .drogas-scroll thead th {
+            position: sticky;
+            top: 0;
+            background-color: #4CAF50;
+            color: white;
+            z-index: 2;
+        }
+
+        .drogas-scroll table {
+            margin: 0;
+            border-collapse: collapse;
+        }
+
+        .btn-reset {
+            position: fixed;
+            top: 15px;
+            right: 15px;
+            display: inline-flex;
+            align-items: center;
+            background-color: #28a745; /* verde */
+            border-radius: 30px;
+            padding: 10px 20px;
+            color: white;
+            font-weight: bold;
+            font-size: 16px;
+            text-decoration: none;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+            transition: background 0.3s, transform 0.2s;
+            z-index: 1000; /* fica por cima de tudo */
+        }
+        .btn-reset .icon {
+            margin-right: 8px;
+            font-size: 20px;
+        }
+        .btn-reset:hover {
+            background-color: #218838; /* verde mais escuro */
+            transform: scale(1.05); /* leve zoom */
+        }
+    </style>
+</head>
+
+<body>
+    <a href="{% url 'index' %}" class="btn-reset">
+        <span class="icon">🔄️</span>
+        Reset
+    </a>
+    <h2>Selecione um vírus ou insira hosts manualmente</h2>
+    <form method="get">
+        <label for="virus">Vírus:</label>
+        <select name="virus" id="virus"> <!--onchange="this.form.submit()"-->
+            <option value="" {% if not virusEscolhido %}selected{% endif %}>-- Selecione --</option>
+            {% for virus in nomesVirus %}
+                <option value="{{ virus }}" {% if virus == virusEscolhido %}selected{% endif %}>{{ virus }}</option>
+            {% endfor %}
+        </select>
+
+        <label for="hosts_manual">Hosts manuais (IDs separados por vírgula e espaço):</label>
+        <input type="text" name="hosts_manual" id="hosts_manual" placeholder="Ex: 3740, 4925, 5158, 7216" value="{{ hosts_manual|default_if_none:'' }}" style="width: 165px">
+        <p style="font-size:0.9em; color: #555; margin-left: 400px;">
+            Preencher este campo ignora a seleção de vírus e usa apenas esses hosts manualmente.
+        </p>
+        
+        <button type="submit">Carregar drogas</button>
+    </form>
+
+    {% if listaDrogas %}
+        <h3>Escolha uma droga</h3>
+        <div class="drogas-scroll">
+            <table>
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Droga</th>
+                        <th>Score</th>
+                        <th>Rede</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for id, nome, score in listaDrogas %}
+                        <tr>
+                            <td>{{ forloop.counter }}</td>
+                            <td>{{ id }} ({{ nome }})</td>
+                            <td>{{ score }}</td>
+                            <td>
+                                <form method="get" action="">
+                                    {% if virusEscolhido %}
+                                        <input type="hidden" name="virus" value="{{ virusEscolhido }}">
+                                    {% endif %}
+                                    {% if hosts_manual %}
+                                        <input type="hidden" name="hosts_manual" value="{{ hosts_manual }}">
+                                     {% endif %}
+                                    <input type="hidden" name="droga" value="{{ id }}">
+                                    <button type="submit">Ver rede</button>
+                                </form>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% endif %}
+
+    {% if grafo_json %}
+        <h3>Rede de interação entre proteínas</h3>
+        <p><strong>Vírus:</strong> {{ virusEscolhido }} <br />
+           <strong>Droga:</strong> {{ drogaEscolhida }}</p>
+
+        <div id="grafo"></div>
+
+        <div class="legenda">
+            <p><span style="background-color: #FF0000;"></span> Host do vírus</p>
+            <p><span style="background-color: #0000FF;"></span> Alvo da droga</p>
+            <p><span style="background-color: #800080;"></span> Alvo da droga e host do vírus</p>
+            <p><span style="background-color: #999999;"></span> Proteína intermediária</p>
+        </div>
+
+        {% if alvos_ocultos %}
+            <p style="margin-top:15px; color:#0000FF;">
+                <strong>Alvos ocultos devido à seleção de top {{ k }} alvos:</strong>
+                {{ alvos_ocultos|join:", " }}
+            </p>
+        {% endif %}
+
+        {% if hosts_ocultos %}
+            <p style="margin-top:15px; color:#FF0000;">
+                <strong>Hosts ocultos devido à seleção de top {{ k }} hosts:</strong>
+                {{ hosts_ocultos|join:", " }}
+            </p>
+        {% endif %}
+
+        <script src="https://d3js.org/d3.v7.min.js"></script>
+        <script>
+            const grafo = {{ grafo_json|safe }};
+            const width = 2000;
+            const height = 800;
+
+            const svg = d3.select("#grafo")
+                .append("svg")
+                .attr("width", width)
+                .attr("height", height);
+
+            const nodes = grafo.nodes.map(d => ({ ...d }));
+            const links = grafo.links.map(d => ({ ...d }));
+
+            const simulation = d3.forceSimulation(nodes)
+                .force("link", d3.forceLink(links).id(d => d.id).distance(150))
+                .force("charge", d3.forceManyBody().strength(-300))
+                .force("center", d3.forceCenter(width / 2, height / 2))
+                .force("collide", d3.forceCollide(20))
+
+            const link = svg.append("g")
+                .attr("stroke", "#999")
+                .attr("stroke-opacity", 0.6)
+                .selectAll("line")
+                .data(links)
+                .join("line")
+                .attr("stroke-width", 1.5);
+
+            const node = svg.append("g")
+                .selectAll("circle")
+                .data(nodes)
+                .join("circle")
+                .attr("r", 8)
+                .attr("fill", d => {
+                    if (d.group === "host") return "#FF0000";
+                    if (d.group === "alvo") return "#0000FF";
+                    if (d.group === "ambos") return "#800080";
+                    return "#999999";
+                })
+                .call(d3.drag()
+                    .on("start", dragstarted)
+                    .on("drag", dragged)
+                    .on("end", dragended)
+                );
+
+            const labels = svg.append("g")
+                .selectAll("text")
+                .data(nodes)
+                .join("text")
+                .text(d => d.id)
+                .attr("font-size", "10px")
+                .attr("dx", 10)
+                .attr("dy", "0.35em");
+
+            simulation.on("tick", () => {
+                link
+                    .attr("x1", d => d.source.x)
+                    .attr("y1", d => d.source.y)
+                    .attr("x2", d => d.target.x)
+                    .attr("y2", d => d.target.y);
+
+                node
+                    .attr("cx", d => d.x)
+                    .attr("cy", d => d.y);
+
+                labels
+                    .attr("x", d => d.x)
+                    .attr("y", d => d.y);
+            });
+
+            function dragstarted(event, d) {
+                if (!event.active) simulation.alphaTarget(0.3).restart();
+                d.fx = d.x;
+                d.fy = d.y;
+            }
+
+            function dragged(event, d) {
+                d.fx = event.x;
+                d.fy = event.y;
+            }
+
+            function dragended(event, d) {
+                if (!event.active) simulation.alphaTarget(0);
+                d.fx = null;
+                d.fy = null;
+            }
+        </script>
+    {% endif %}
+
+    {% if hosts_inexistentes %}
+        <p style="margin-top:15px; color:#a00;">
+            <strong>Hosts inexistentes (não encontrados no banco de dados):</strong>
+            {{ hosts_inexistentes|join:", " }}
+        </p>
+    {% endif %}
+
+    {% if centralidades_lista %}
+    <h3>Centralidades por proteína</h3>
+    <p style="font-size:0.9em; color:#555;">
+        Ordene por ID da proteína (asc.) ou por qualquer centralidade (decrescente).
+    </p>
+
+    <label for="sortMode">Ordenar por:</label>
+    <select id="sortMode" style="margin-bottom:8px;">
+        <option value="proteina_asc">Proteína (ordem numérica asc.)</option>
+        <option value="grau_desc">Grau (decrescente)</option>
+        <option value="betweenness_desc">Betweenness (decrescente)</option>
+        <option value="closeness_desc">Closeness (decrescente)</option>
+    </select>
+
+    <table id="centrality-table">
+        <thead>
+            <tr>
+                <th>Proteína</th>
+                <th>Grau</th>
+                <th>Betweenness</th>
+                <th>Closeness</th>
+                <th>Grupo</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in centralidades_lista %}
+                <tr>
+                    <td>{{ item.proteina }}</td>
+                    <td>{{ item.grau|floatformat:6 }}</td>
+                    <td>{{ item.betweenness|floatformat:6 }}</td>
+                    <td>{{ item.closeness|floatformat:6 }}</td>
+                    <td>{{ item.grupo }}</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <script>
+        (function(){
+            const select = document.getElementById('sortMode');
+            const table = document.getElementById('centrality-table');
+            const tbody = table.tBodies[0];
+
+            function parseNum(txt){
+                if (txt === null || txt === undefined) return 0;
+                txt = String(txt).trim().replace(',', '.');
+                const n = parseFloat(txt);
+                return isNaN(n) ? 0 : n;
+            }
+
+            function proteinKeyValue(cellText){
+                const s = (cellText || "").trim();
+                const i = parseInt(s, 10);
+                if (!isNaN(i)) return {isNum: true, val: i};
+                return {isNum: false, val: s.toLowerCase()};
+            }
+
+            function sortRows(mode){
+                const rows = Array.from(tbody.querySelectorAll('tr'));
+                let compareFn;
+
+                if (mode === 'proteina_asc') {
+                    compareFn = (a, b) => {
+                        const aKey = proteinKeyValue(a.cells[0].innerText);
+                        const bKey = proteinKeyValue(b.cells[0].innerText);
+                        if (aKey.isNum && bKey.isNum) return aKey.val - bKey.val;
+                        if (aKey.isNum && !bKey.isNum) return -1;
+                        if (!aKey.isNum && bKey.isNum) return 1;
+                        return aKey.val < bKey.val ? -1 : (aKey.val > bKey.val ? 1 : 0);
+                    };
+                } else if (mode === 'grau_desc') {
+                    compareFn = (a, b) => parseNum(b.cells[1].innerText) - parseNum(a.cells[1].innerText);
+                } else if (mode === 'betweenness_desc') {
+                    compareFn = (a, b) => parseNum(b.cells[2].innerText) - parseNum(a.cells[2].innerText);
+                } else if (mode === 'closeness_desc') {
+                    compareFn = (a, b) => parseNum(b.cells[3].innerText) - parseNum(a.cells[3].innerText);
+                } else {
+                    return;
+                }
+
+                rows.sort(compareFn);
+                rows.forEach(r => tbody.appendChild(r));
+            }
+
+            select.addEventListener('change', () => sortRows(select.value));
+            // A tabela já vem ordenada por proteína (backend), então não forçamos sort ao carregar.
+        })();
+    </script>
+{% endif %}
+
+    <script>
+    document.addEventListener('DOMContentLoaded', function(){
+        const virusSelect = document.getElementById('virus');
+        const hostsInput = document.getElementById('hosts_manual');
+
+        if (virusSelect && hostsInput) {
+            // limpa o campo de hosts quando o usuário seleciona um vírus
+            virusSelect.addEventListener('change', function(){
+                hostsInput.value = '';
+            });
+        }
+    });
+    </script>
+
+</body>
+</html>
